@@ -7,8 +7,10 @@ import android.app.AlertDialog
 import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
@@ -17,6 +19,7 @@ import android.security.keystore.KeyProperties
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
@@ -49,6 +52,7 @@ class MainActivity : Activity() {
     private lateinit var webView: WebView
     private lateinit var progress: ProgressBar
     private lateinit var splash: FrameLayout
+    private lateinit var splashLogo: ImageView
 
     private var credentials: KioskCredentials? = null
     private var pendingWebPermission: PermissionRequest? = null
@@ -79,15 +83,24 @@ class MainActivity : Activity() {
         splash = FrameLayout(this).apply {
             setBackgroundColor(Color.WHITE)
         }
-        val logo = ImageView(this).apply {
+        splashLogo = ImageView(this).apply {
             setImageResource(R.drawable.magri_logo)
             scaleType = ImageView.ScaleType.FIT_CENTER
             adjustViewBounds = true
+            // The source artwork has a square orange background around a circular badge.
+            // Clip it to the original circular badge so no orange square is shown on the splash.
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.WHITE)
+            }
+            outlineProvider = ViewOutlineProvider.BACKGROUND
+            clipToOutline = true
         }
         splash.addView(
-            logo,
-            FrameLayout.LayoutParams(dp(230), dp(230), Gravity.CENTER)
+            splashLogo,
+            FrameLayout.LayoutParams(dp(210), dp(210), Gravity.CENTER)
         )
+        updateSplashLogoSize()
         root.addView(splash)
 
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -564,6 +577,20 @@ class MainActivity : Activity() {
             .replace("__MAGRI_PASSWORD__", JSONObject.quote(password))
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        updateSplashLogoSize()
+        // Keep immersive kiosk presentation after portrait/landscape transitions.
+        window.decorView.systemUiVisibility = (
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+            )
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         webView.saveState(outState)
         super.onSaveInstanceState(outState)
@@ -586,6 +613,19 @@ class MainActivity : Activity() {
             webView.destroy()
         }
         super.onDestroy()
+    }
+
+    private fun updateSplashLogoSize() {
+        if (!::splashLogo.isInitialized) return
+        val metrics = resources.displayMetrics
+        val shortEdgePx = minOf(metrics.widthPixels, metrics.heightPixels)
+        val sizePx = minOf(dp(210), (shortEdgePx * 0.62f).toInt())
+        val params = splashLogo.layoutParams as? FrameLayout.LayoutParams
+            ?: FrameLayout.LayoutParams(sizePx, sizePx, Gravity.CENTER)
+        params.width = sizePx
+        params.height = sizePx
+        params.gravity = Gravity.CENTER
+        splashLogo.layoutParams = params
     }
 
     private fun dp(value: Int): Int =
