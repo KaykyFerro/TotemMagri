@@ -9,8 +9,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Shader
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
@@ -19,7 +23,6 @@ import android.security.keystore.KeyProperties
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
-import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
@@ -84,17 +87,10 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.WHITE)
         }
         splashLogo = ImageView(this).apply {
-            setImageResource(R.drawable.magri_logo)
+            setImageBitmap(createCircularLogoBitmap())
             scaleType = ImageView.ScaleType.FIT_CENTER
             adjustViewBounds = true
-            // The source artwork has a square orange background around a circular badge.
-            // Clip it to the original circular badge so no orange square is shown on the splash.
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.WHITE)
-            }
-            outlineProvider = ViewOutlineProvider.BACKGROUND
-            clipToOutline = true
+            // Keep the source badge circular and leave an even white margin around it.
             setPadding(dp(14), dp(14), dp(14), dp(14))
         }
         splash.addView(
@@ -128,7 +124,7 @@ class MainActivity : Activity() {
             allowFileAccess = false
             allowContentAccess = true
             mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            userAgentString = userAgentString + " TotemMagri/1.1"
+            userAgentString = userAgentString + " TotemMagri/1.1.5"
         }
         webView.isVerticalScrollBarEnabled = false
         webView.isHorizontalScrollBarEnabled = false
@@ -614,6 +610,19 @@ class MainActivity : Activity() {
             webView.destroy()
         }
         super.onDestroy()
+    }
+
+    private fun createCircularLogoBitmap(): Bitmap {
+        val source = BitmapFactory.decodeResource(resources, R.drawable.magri_logo)
+            ?: throw IllegalStateException("MAGRI logo resource could not be decoded")
+        val side = minOf(source.width, source.height)
+        val output = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            shader = BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        }
+        Canvas(output).drawCircle(side / 2f, side / 2f, side / 2f, paint)
+        source.recycle()
+        return output
     }
 
     private fun updateSplashLogoSize() {
