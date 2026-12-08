@@ -353,13 +353,13 @@ class MainActivity : Activity() {
         if (requestCode == REQUEST_FILE_CHOOSER) {
             val callback = pendingFileCallback
             if (callback != null) {
-                var selected = if (resultCode == RESULT_OK) {
-                    FileChooserParams.parseResult(resultCode, data)
+                var selected: Array<Uri>? = if (resultCode == RESULT_OK) {
+                    WebChromeClient.FileChooserParams.parseResult(resultCode, data)
                 } else {
                     null
                 }
 
-                if (resultCode == RESULT_OK && selected.isNullOrEmpty()) {
+                if (resultCode == RESULT_OK && (selected == null || selected.isEmpty())) {
                     val captured = pendingCaptureUri
                     val file = pendingCaptureFile
                     if (captured != null && file != null && file.exists() && file.length() > 0) {
