@@ -1,13 +1,17 @@
 # Include the languages used by the Android app and its build pipeline.
 *.kt linguist-language=Kotlin
 *.kts linguist-language=Kotlin
+*.js linguist-language=JavaScript
 *.xml linguist-language=XML
-*.yml linguist-language=YAML linguist-detectable=true
-*.yaml linguist-language=YAML linguist-detectable=true
-*.svg linguist-language=SVG linguist-detectable=true
-app/proguard-rules.pro linguist-language=Proguard linguist-detectable=true
 
-# Keep binary assets and documentation out of source language statistics.
+# GitHub excludes .github/ and ProGuard rules by default; include these real project configs.
+.github/workflows/*.yml linguist-language=YAML linguist-detectable=true linguist-vendored=false
+app/proguard-rules.pro linguist-language=Proguard linguist-detectable=true linguist-vendored=false
+
+# SVG artwork is a README/banner asset, not application source code.
+docs/*.svg linguist-documentation
+
+# Keep binary artwork and documentation out of source language statistics.
 *.png binary
 *.jpg binary
 *.jpeg binary
