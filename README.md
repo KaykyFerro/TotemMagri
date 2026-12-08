@@ -1,24 +1,41 @@
 # Totem Magri
 
-Aplicativo Android em Kotlin para abrir o Shooting House em modo totem.
+Aplicativo Android nativo em Kotlin para acessar o Shooting House em modo totem.
 
-## Recursos
-- Nome e ícone **Totem Magri**, usando a identidade visual do Clube MAGRI.
-- Abre https://app.shootinghouse.com.br/login.
-- Na primeira abertura, pede a senha da conta do totem uma única vez; o usuário já vem preenchido.
-- Armazena as credenciais criptografadas com AES/GCM usando chave mantida pelo Android Keystore.
-- Nas próximas aberturas, preenche e envia o formulário automaticamente.
-- Tela imersiva, tela sempre ligada, cookies, JavaScript e armazenamento local.
+## Identidade visual
+- Nome do aplicativo: **Totem Magri**.
+- Ícone de inicialização com a logo MAGRI em recursos de launcher legados e adaptativos.
+- Tela de abertura com a logo do clube enquanto o portal carrega.
 
-## APK
-O GitHub Actions gera um APK debug instalável em cada push na branch `main`. Baixe o artefato **Totem-Magri-APK** na execução mais recente do workflow **Build Totem Magri APK**.
+## Recursos do portal
+- Abre automaticamente https://app.shootinghouse.com.br/login.
+- Preenche o usuário da conta do totem; a senha é configurada uma vez no primeiro uso.
+- Guarda as credenciais criptografadas com AES/GCM e chave protegida pelo Android Keystore.
+- Mantém a tela ligada e o portal dentro de uma WebView em tela cheia.
+- Suporta JavaScript, cookies, armazenamento local, reprodução de mídia e geolocalização.
+- Trata solicitações de câmera e microfone feitas pela página usando as permissões nativas do Android.
+- Suporta seleção de arquivos e captura de imagem quando o formulário do site solicita anexos.
 
-## Observações
-CAPTCHA, MFA, bloqueio de WebView ou mudanças nos campos do portal podem exigir autenticação manual ou ajuste do script. A senha não fica gravada no código-fonte nem embutida no APK; é configurada uma vez no aparelho.
+## Permissões Android
+O aplicativo declara e solicita, no primeiro uso, as permissões de câmera, microfone e localização. O próprio Android apresenta as caixas de autorização; um APK comum **não pode conceder silenciosamente** permissões sensíveis. Se uma permissão for negada, o usuário pode habilitá-la em **Configurações > Aplicativos > Totem Magri > Permissões**.
 
-## Projeto
+A WebView só aceita pedidos de câmera, microfone e localização originados do domínio HTTPS `shootinghouse.com.br` e seus subdomínios. Outros sites não recebem essas permissões.
+
+Para anexos, o aplicativo usa o seletor de arquivos do Android e um compartilhamento temporário seguro via FileProvider. Não pede acesso irrestrito a todos os arquivos do aparelho, porque isso não é necessário para enviar um documento ou imagem e seria uma permissão excessiva.
+
+## Segurança e privacidade
+- A senha não é embutida no APK nem publicada no repositório.
+- A credencial é criptografada no aparelho pelo Android Keystore.
+- As permissões são concedidas pelo Android e limitadas aos recursos solicitados pelo portal confiável.
+- A conta utilizada deve ser exclusiva do totem e ter somente os acessos necessários.
+
+## Gerar o APK
+O GitHub Actions compila um APK de depuração instalável a cada push na branch `main`. Abra **Actions**, selecione a execução mais recente de **Build Totem Magri APK** e baixe o artefato **Totem-Magri-APK**.
+
+## Dados técnicos
 - Application ID: `br.com.magri.totem`
-- Min SDK: 23
+- Versão: 1.1.0 (versionCode 2)
+- Min SDK: 23 (Android 6.0)
 - Target SDK: 35
 - Kotlin: 2.0.21
 - Android Gradle Plugin: 8.7.3

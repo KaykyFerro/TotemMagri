@@ -1,27 +1,42 @@
 package br.com.magri.totem
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipData
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
+import android.provider.MediaStore
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.text.InputType
+import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.webkit.CookieManager
+import android.webkit.GeolocationPermissions
+import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.content.FileProvider
 import android.util.Base64
 import org.json.JSONObject
+import java.io.File
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -33,7 +48,16 @@ private data class KioskCredentials(val username: String, val password: String)
 class MainActivity : Activity() {
     private lateinit var webView: WebView
     private lateinit var progress: ProgressBar
+    private lateinit var splash: FrameLayout
+
     private var credentials: KioskCredentials? = null
+    private var pendingWebPermission: PermissionRequest? = null
+    private var pendingWebResources: Array<String> = emptyArray()
+    private var pendingGeoCallback: GeolocationPermissions.Callback? = null
+    private var pendingGeoOrigin: String? = null
+    private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingCaptureUri: Uri? = null
+    private var pendingCaptureFile: File? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -48,19 +72,36 @@ class MainActivity : Activity() {
                 View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
             )
 
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        val root = FrameLayout(this)
+        webView = WebView(this)
+        root.addView(webView, FrameLayout.LayoutParams(-1, -1))
+
+        splash = FrameLayout(this).apply {
+            setBackgroundColor(Color.WHITE)
         }
+        val logo = ImageView(this).apply {
+            setImageResource(R.drawable.magri_logo)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+        }
+        splash.addView(
+            logo,
+            FrameLayout.LayoutParams(dp(230), dp(230), Gravity.CENTER)
+        )
+        root.addView(splash)
+
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
         }
-        webView = WebView(this)
-        container.addView(progress, LinearLayout.LayoutParams(-1, dp(3)))
-        container.addView(webView, LinearLayout.LayoutParams(-1, 0, 1f))
-        setContentView(container)
+        root.addView(
+            progress,
+            FrameLayout.LayoutParams(-1, dp(3), Gravity.TOP)
+        )
+        setContentView(root)
 
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
+
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -68,19 +109,154 @@ class MainActivity : Activity() {
             loadsImagesAutomatically = true
             javaScriptCanOpenWindowsAutomatically = false
             setSupportMultipleWindows(false)
+            setGeolocationEnabled(true)
+            mediaPlaybackRequiresUserGesture = false
             allowFileAccess = false
-            allowContentAccess = false
+            allowContentAccess = true
             mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            userAgentString = userAgentString + " TotemMagri/1.0"
+            userAgentString = userAgentString + " TotemMagri/1.1"
         }
         webView.isVerticalScrollBarEnabled = false
         webView.isHorizontalScrollBarEnabled = false
+
         webView.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                 progress.progress = newProgress
                 progress.visibility = if (newProgress >= 100) View.GONE else View.VISIBLE
             }
+
+            override fun onPermissionRequest(request: PermissionRequest) {
+                runOnUiThread {
+                    if (!isTrustedOrigin(request.origin.toString())) {
+                        request.deny()
+                        return@runOnUiThread
+                    }
+
+                    val allowedResources = request.resources.filter {
+                        it == PermissionRequest.RESOURCE_VIDEO_CAPTURE ||
+                            it == PermissionRequest.RESOURCE_AUDIO_CAPTURE
+                    }
+                    if (allowedResources.isEmpty()) {
+                        request.deny()
+                        return@runOnUiThread
+                    }
+
+                    val requiredPermissions = mutableListOf<String>()
+                    if (PermissionRequest.RESOURCE_VIDEO_CAPTURE in allowedResources &&
+                        checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        requiredPermissions.add(Manifest.permission.CAMERA)
+                    }
+                    if (PermissionRequest.RESOURCE_AUDIO_CAPTURE in allowedResources &&
+                        checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        requiredPermissions.add(Manifest.permission.RECORD_AUDIO)
+                    }
+
+                    if (requiredPermissions.isEmpty()) {
+                        request.grant(allowedResources.toTypedArray())
+                    } else {
+                        pendingWebPermission?.deny()
+                        pendingWebPermission = request
+                        pendingWebResources = allowedResources.toTypedArray()
+                        requestPermissions(
+                            requiredPermissions.distinct().toTypedArray(),
+                            REQUEST_WEB_MEDIA
+                        )
+                    }
+                }
+            }
+
+            override fun onPermissionRequestCanceled(request: PermissionRequest) {
+                if (pendingWebPermission == request) {
+                    pendingWebPermission = null
+                    pendingWebResources = emptyArray()
+                }
+            }
+
+            override fun onGeolocationPermissionsShowPrompt(
+                origin: String,
+                callback: GeolocationPermissions.Callback
+            ) {
+                if (!isTrustedOrigin(origin)) {
+                    callback.invoke(origin, false, false)
+                    return
+                }
+                if (hasLocationPermission()) {
+                    callback.invoke(origin, true, false)
+                } else {
+                    pendingGeoCallback = callback
+                    pendingGeoOrigin = origin
+                    requestPermissions(
+                        arrayOf(
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION
+                        ),
+                        REQUEST_LOCATION
+                    )
+                }
+            }
+
+            override fun onShowFileChooser(
+                view: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
+            ): Boolean {
+                if (filePathCallback == null || fileChooserParams == null ||
+                    !isTrustedOrigin(view?.url ?: "")
+                ) {
+                    filePathCallback?.onReceiveValue(null)
+                    return true
+                }
+
+                pendingFileCallback?.onReceiveValue(null)
+                pendingFileCallback = filePathCallback
+
+                val mimeTypes = fileChooserParams.acceptTypes
+                    .flatMap { it.split(",") }
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .distinct()
+
+                val picker = Intent(Intent.ACTION_GET_CONTENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = if (mimeTypes.size == 1) mimeTypes.first() else "*/*"
+                    if (mimeTypes.size > 1) {
+                        putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes.toTypedArray())
+                    }
+                    if (fileChooserParams.mode == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                        putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                    }
+                }
+
+                val chooser = Intent.createChooser(picker, "Selecionar arquivo")
+                val imageRequested = mimeTypes.isEmpty() ||
+                    mimeTypes.any { it == "*/*" || it.startsWith("image/") }
+
+                if (fileChooserParams.isCaptureEnabled && imageRequested) {
+                    createPhotoCaptureIntent()?.let {
+                        chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(it))
+                    }
+                }
+
+                return try {
+                    startActivityForResult(chooser, REQUEST_FILE_CHOOSER)
+                    true
+                } catch (error: Exception) {
+                    pendingFileCallback?.onReceiveValue(null)
+                    pendingFileCallback = null
+                    pendingCaptureUri = null
+                    pendingCaptureFile = null
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Não foi possível abrir o seletor de arquivos.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    true
+                }
+            }
         }
+
         webView.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 progress.visibility = View.VISIBLE
@@ -88,16 +264,15 @@ class MainActivity : Activity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 progress.visibility = View.GONE
+                splash.visibility = View.GONE
                 if (url?.startsWith(LOGIN_URL) == true) {
                     credentials?.let { saved ->
-                        view?.let { page ->
-                            page.postDelayed({
-                                page.evaluateJavascript(
-                                    buildAutoLoginScript(saved.username, saved.password),
-                                    null
-                                )
-                            }, 350)
-                        }
+                        view?.postDelayed({
+                            view.evaluateJavascript(
+                                buildAutoLoginScript(saved.username, saved.password),
+                                null
+                            )
+                        }, 350)
                     }
                 }
             }
@@ -120,8 +295,142 @@ class MainActivity : Activity() {
         if (credentials == null) {
             showFirstRunCredentialsDialog()
         } else {
-            openPortal()
+            requestStartupPermissions()
         }
+    }
+
+    private fun requestStartupPermissions() {
+        val wanted = arrayOf(
+            Manifest.permission.CAMERA,
+            Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        )
+        val missing = wanted.filter {
+            checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) {
+            openPortal()
+        } else {
+            requestPermissions(missing.toTypedArray(), REQUEST_STARTUP)
+        }
+    }
+
+    private fun createPhotoCaptureIntent(): Intent? {
+        return try {
+            val captureIntent = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+            if (captureIntent.resolveActivity(packageManager) == null) return null
+
+            val directory = File(cacheDir, "web_uploads").apply { mkdirs() }
+            val imageFile = File.createTempFile("magri_upload_", ".jpg", directory)
+            val imageUri = FileProvider.getUriForFile(
+                this,
+                "$packageName.fileprovider",
+                imageFile
+            )
+
+            pendingCaptureFile = imageFile
+            pendingCaptureUri = imageUri
+
+            captureIntent.putExtra(MediaStore.EXTRA_OUTPUT, imageUri)
+            captureIntent.clipData = ClipData.newUri(contentResolver, "Imagem", imageUri)
+            captureIntent.addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+            captureIntent
+        } catch (error: Exception) {
+            pendingCaptureFile = null
+            pendingCaptureUri = null
+            null
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQUEST_FILE_CHOOSER) {
+            val callback = pendingFileCallback
+            if (callback != null) {
+                var selected = if (resultCode == RESULT_OK) {
+                    FileChooserParams.parseResult(resultCode, data)
+                } else {
+                    null
+                }
+
+                if (resultCode == RESULT_OK && selected.isNullOrEmpty()) {
+                    val captured = pendingCaptureUri
+                    val file = pendingCaptureFile
+                    if (captured != null && file != null && file.exists() && file.length() > 0) {
+                        selected = arrayOf(captured)
+                    }
+                }
+
+                callback.onReceiveValue(selected)
+            }
+            pendingFileCallback = null
+            pendingCaptureUri = null
+            pendingCaptureFile = null
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+
+        when (requestCode) {
+            REQUEST_STARTUP -> openPortal()
+
+            REQUEST_WEB_MEDIA -> {
+                val request = pendingWebPermission
+                if (request != null) {
+                    val grantedResources = pendingWebResources.filter { resource ->
+                        when (resource) {
+                            PermissionRequest.RESOURCE_VIDEO_CAPTURE ->
+                                checkSelfPermission(Manifest.permission.CAMERA) ==
+                                    PackageManager.PERMISSION_GRANTED
+                            PermissionRequest.RESOURCE_AUDIO_CAPTURE ->
+                                checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                                    PackageManager.PERMISSION_GRANTED
+                            else -> false
+                        }
+                    }
+                    if (grantedResources.isEmpty()) request.deny()
+                    else request.grant(grantedResources.toTypedArray())
+                }
+                pendingWebPermission = null
+                pendingWebResources = emptyArray()
+            }
+
+            REQUEST_LOCATION -> {
+                val origin = pendingGeoOrigin
+                val callback = pendingGeoCallback
+                if (origin != null && callback != null) {
+                    callback.invoke(origin, hasLocationPermission(), false)
+                }
+                pendingGeoOrigin = null
+                pendingGeoCallback = null
+            }
+        }
+    }
+
+    private fun hasLocationPermission(): Boolean {
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED ||
+            checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun isTrustedOrigin(value: String): Boolean {
+        val uri = Uri.parse(value)
+        val host = uri.host?.lowercase() ?: return false
+        return uri.scheme == "https" &&
+            (host == "shootinghouse.com.br" || host.endsWith(".shootinghouse.com.br"))
     }
 
     private fun showFirstRunCredentialsDialog() {
@@ -140,7 +449,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(8), dp(24), dp(4))
             addView(TextView(this@MainActivity).apply {
-                text = "Informe a conta do totem. A senha será protegida pelo Android neste aparelho e usada automaticamente nas próximas aberturas."
+                text = "Informe a senha da conta do totem uma vez. Ela será protegida neste aparelho e usada automaticamente nas próximas aberturas."
                 textSize = 14f
             })
             addView(usernameField, LinearLayout.LayoutParams(-1, dp(54)))
@@ -151,7 +460,9 @@ class MainActivity : Activity() {
             .setTitle("Configurar Totem Magri")
             .setView(content)
             .setPositiveButton("Salvar e entrar", null)
-            .setNegativeButton("Entrar manualmente") { _, _ -> openPortal() }
+            .setNegativeButton("Entrar manualmente") { _, _ ->
+                requestStartupPermissions()
+            }
             .create()
 
         dialog.setOnShowListener {
@@ -166,7 +477,7 @@ class MainActivity : Activity() {
                     saveCredentials(KioskCredentials(username, password))
                     credentials = KioskCredentials(username, password)
                     dialog.dismiss()
-                    openPortal()
+                    requestStartupPermissions()
                 } catch (error: Exception) {
                     Toast.makeText(
                         this,
@@ -266,6 +577,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        pendingWebPermission?.deny()
+        pendingFileCallback?.onReceiveValue(null)
         if (::webView.isInitialized) {
             webView.stopLoading()
             webView.destroy()
@@ -284,6 +597,10 @@ class MainActivity : Activity() {
         private const val KEY_IV = "iv"
         private const val KEY_DATA = "encrypted_data"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
+        private const val REQUEST_STARTUP = 1001
+        private const val REQUEST_WEB_MEDIA = 1002
+        private const val REQUEST_LOCATION = 1003
+        private const val REQUEST_FILE_CHOOSER = 1004
 
         private val AUTO_LOGIN_SCRIPT = """
             (function () {
@@ -319,7 +636,6 @@ class MainActivity : Activity() {
                   .filter((field) => visible(field) && !field.disabled && field.type !== 'hidden');
                 const passwordField = fields.find((field) => field.type === 'password');
                 if (!passwordField) return false;
-
                 const usernameField =
                   fields.find((field) => field.autocomplete === 'username') ||
                   fields.find((field) =>
@@ -328,40 +644,28 @@ class MainActivity : Activity() {
                       (field.placeholder || '') + ' ' + (field.autocomplete || '')
                     ) && field.type !== 'password'
                   ) ||
-                  fields.find((field) =>
-                    field.type === 'email' ||
-                    (field.type === 'text' && field !== passwordField)
-                  );
+                  fields.find((field) => field.type === 'email' ||
+                    (field.type === 'text' && field !== passwordField));
                 if (!usernameField) return false;
-
                 setValue(usernameField, username);
                 setValue(passwordField, password);
-
                 const form = passwordField.form || usernameField.form ||
                   passwordField.closest('form') || usernameField.closest('form');
                 const scope = form || document;
                 const submitButton = Array.from(
                   scope.querySelectorAll('button, input[type="submit"], [role="button"]')
                 ).find((button) => {
-                  const label = (
-                    (button.innerText || '') + ' ' + (button.value || '') + ' ' +
-                    (button.getAttribute('aria-label') || '')
-                  ).toLowerCase();
-                  return button.type === 'submit' ||
-                    /entrar|acessar|login|continuar/.test(label);
+                  const label = ((button.innerText || '') + ' ' + (button.value || '') + ' ' +
+                    (button.getAttribute('aria-label') || '')).toLowerCase();
+                  return button.type === 'submit' || /entrar|acessar|login|continuar/.test(label);
                 });
-
                 window.__magriLoginSubmitted = true;
                 if (submitButton) submitButton.click();
                 else if (form && form.requestSubmit) form.requestSubmit();
                 else if (form) form.submit();
-                else passwordField.dispatchEvent(new KeyboardEvent('keydown', {
-                  key: 'Enter', code: 'Enter', bubbles: true
-                }));
                 stopWatching();
                 return true;
               };
-
               timer = setInterval(() => {
                 attempts += 1;
                 if (fillAndSubmit() || attempts >= 40) stopWatching();
