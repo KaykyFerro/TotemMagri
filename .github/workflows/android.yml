@@ -20,6 +20,12 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - name: Reuse debug signing key for consistent APK updates
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: totem-magri-debug-keystore-v1
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
