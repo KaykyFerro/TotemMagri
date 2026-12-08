@@ -4,9 +4,16 @@ Aplicativo Android nativo em Kotlin para acessar o Shooting House em modo totem.
 
 ## Identidade visual
 - Nome do aplicativo: **Totem Magri**.
-- Ícone legado e adaptativo com a logo oficial MAGRI em PNG indexado.
-- Tela de abertura com a mesma logo em PNG.
-- Recursos de launcher incluídos para Android antigo e Android 8 ou superior.
+- Ícone adaptativo com o emblema MAGRI reduzido dentro da área segura do Android.
+- Ícone legado com margem em torno do emblema para evitar cortes nas bordas.
+- Tela de abertura com o emblema circular recortado, preservando a proporção original e removendo os cantos quadrados da imagem de origem.
+- A logo é exibida com a mesma largura e altura, sem esticar ou deformar.
+
+## Orientação de tela
+- O aplicativo aceita orientação retrato e paisagem.
+- A orientação acompanha os sensores do aparelho, incluindo rotação de 180 graus (`fullSensor`).
+- A WebView permanece aberta durante a mudança de orientação e reajusta o conteúdo sem recarregar a sessão.
+- A tela inicial recalcula o tamanho da logo ao alternar entre retrato e paisagem.
 
 ## Recursos do portal
 - Abre automaticamente https://app.shootinghouse.com.br/login.
@@ -35,7 +42,7 @@ O GitHub Actions compila um APK debug instalável a cada push na branch `main`. 
 
 ## Dados técnicos
 - Application ID: `br.com.magri.totem`
-- Versão: 1.1.3 (versionCode 5)
+- Versão: 1.1.4 (versionCode 6)
 - Min SDK: 23 (Android 6.0)
 - Target SDK: 35
 - Kotlin: 2.0.21
