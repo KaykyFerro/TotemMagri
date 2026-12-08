@@ -124,7 +124,16 @@ class MainActivity : Activity() {
             allowFileAccess = false
             allowContentAccess = true
             mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            userAgentString = userAgentString + " TotemMagri/1.1.6"
+
+            // Keep the WebView at a stable 100% scale across orientation changes.
+            setSupportZoom(false)
+            builtInZoomControls = false
+            displayZoomControls = false
+            textZoom = 100
+            useWideViewPort = true
+            loadWithOverviewMode = false
+
+            userAgentString = userAgentString + " TotemMagri/1.1.7"
         }
         webView.isVerticalScrollBarEnabled = false
         webView.isHorizontalScrollBarEnabled = false
@@ -275,6 +284,7 @@ class MainActivity : Activity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 progress.visibility = View.GONE
                 splash.visibility = View.GONE
+                view?.evaluateJavascript(loadJavascriptAsset("viewport-lock.js"), null)
                 view?.evaluateJavascript(loadJavascriptAsset("kiosk-ui-cleanup.js"), null)
 
                 if (url?.startsWith(LOGIN_URL) == true) {
@@ -582,7 +592,11 @@ class MainActivity : Activity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        updateSplashLogoSize()
+        // Do not reload the page or resize its content. Re-assert the 100% viewport
+        // after Android has completed the WebView's orientation relayout.
+        webView.post {
+            webView.evaluateJavascript(loadJavascriptAsset("viewport-lock.js"), null)
+        }
         // Keep immersive kiosk presentation after portrait/landscape transitions.
         window.decorView.systemUiVisibility = (
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
