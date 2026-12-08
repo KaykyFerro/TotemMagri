@@ -1,6 +1,7 @@
 <p align="center">
   <img src="docs/totem-magri-banner.svg" alt="Totem Magri — terminal Android do Shooting House" width="100%">
 </p>
+<p align="center"><sub><a href="docs/assets/magri-clube-logo.png">Logo oficial do Clube de Tiro MAGRI</a></sub></p>
 
 <p align="center">
   <strong>Terminal Android para operação do Shooting House no Clube de Tiro MAGRI.</strong><br>
