@@ -2,8 +2,12 @@ package br.com.magri.totem
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.graphics.Bitmap
 import android.os.Bundle
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.text.InputType
 import android.view.View
 import android.view.WindowManager
 import android.webkit.CookieManager
@@ -11,28 +15,48 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.FrameLayout
+import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.TextView
+import android.widget.Toast
+import android.util.Base64
+import org.json.JSONObject
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+private data class KioskCredentials(val username: String, val password: String)
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
     private lateinit var progress: ProgressBar
+    private var credentials: KioskCredentials? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.decorView.systemUiVisibility = (
-            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or
-            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-        )
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+            )
 
-        val container = FrameLayout(this)
-        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+        }
         webView = WebView(this)
-        container.addView(webView, FrameLayout.LayoutParams(-1, -1))
-        container.addView(progress, FrameLayout.LayoutParams(-1, dp(3)))
+        container.addView(progress, LinearLayout.LayoutParams(-1, dp(3)))
+        container.addView(webView, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(container)
 
         CookieManager.getInstance().setAcceptCookie(true)
@@ -47,7 +71,7 @@ class MainActivity : Activity() {
             allowFileAccess = false
             allowContentAccess = false
             mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            userAgentString = "$userAgentString TotemMagri/1.0"
+            userAgentString = userAgentString + " TotemMagri/1.0"
         }
         webView.isVerticalScrollBarEnabled = false
         webView.isHorizontalScrollBarEnabled = false
@@ -61,21 +85,168 @@ class MainActivity : Activity() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 progress.visibility = View.VISIBLE
             }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 progress.visibility = View.GONE
-                if (url?.startsWith(LOGIN_URL) == true) view?.evaluateJavascript(AUTO_LOGIN_SCRIPT, null)
+                if (url?.startsWith(LOGIN_URL) == true) {
+                    credentials?.let { saved ->
+                        view?.postDelayed({
+                            view.evaluateJavascript(
+                                buildAutoLoginScript(saved.username, saved.password),
+                                null
+                            )
+                        }, 350)
+                    }
+                }
             }
-            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): Boolean {
                 val uri = request?.url ?: return false
                 return uri.scheme != "https"
             }
+
             @Deprecated("Deprecated in Java")
-            override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean =
-                url != null && !url.startsWith("https://")
+            override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                return url != null && !url.startsWith("https://")
+            }
         }
 
-        if (savedInstanceState != null) webView.restoreState(savedInstanceState)
-        else webView.loadUrl(LOGIN_URL)
+        credentials = loadCredentials()
+        if (credentials == null) {
+            showFirstRunCredentialsDialog()
+        } else {
+            openPortal()
+        }
+    }
+
+    private fun showFirstRunCredentialsDialog() {
+        val usernameField = EditText(this).apply {
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT
+            setText(DEFAULT_USERNAME)
+            hint = "Usuário"
+        }
+        val passwordField = EditText(this).apply {
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            hint = "Senha"
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), dp(4))
+            addView(TextView(this@MainActivity).apply {
+                text = "Informe a conta do totem. A senha será protegida pelo Android neste aparelho e usada automaticamente nas próximas aberturas."
+                textSize = 14f
+            })
+            addView(usernameField, LinearLayout.LayoutParams(-1, dp(54)))
+            addView(passwordField, LinearLayout.LayoutParams(-1, dp(54)))
+        }
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Configurar Totem Magri")
+            .setView(content)
+            .setPositiveButton("Salvar e entrar", null)
+            .setNegativeButton("Entrar manualmente") { _, _ -> openPortal() }
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val username = usernameField.text.toString().trim()
+                val password = passwordField.text.toString()
+                if (username.isBlank() || password.isBlank()) {
+                    Toast.makeText(this, "Preencha usuário e senha.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                try {
+                    saveCredentials(KioskCredentials(username, password))
+                    credentials = KioskCredentials(username, password)
+                    dialog.dismiss()
+                    openPortal()
+                } catch (error: Exception) {
+                    Toast.makeText(
+                        this,
+                        "Não foi possível proteger as credenciais neste aparelho.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+        dialog.setCancelable(false)
+        dialog.show()
+    }
+
+    private fun openPortal() {
+        webView.loadUrl(LOGIN_URL)
+    }
+
+    private fun saveCredentials(value: KioskCredentials) {
+        val payload = JSONObject()
+            .put("username", value.username)
+            .put("password", value.password)
+            .toString()
+            .toByteArray(Charsets.UTF_8)
+
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateEncryptionKey())
+        val encrypted = cipher.doFinal(payload)
+
+        getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+            .putString(KEY_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+            .putString(KEY_DATA, Base64.encodeToString(encrypted, Base64.NO_WRAP))
+            .apply()
+    }
+
+    private fun loadCredentials(): KioskCredentials? {
+        val preferences = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+        val ivText = preferences.getString(KEY_IV, null) ?: return null
+        val dataText = preferences.getString(KEY_DATA, null) ?: return null
+        return try {
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(
+                Cipher.DECRYPT_MODE,
+                getOrCreateEncryptionKey(),
+                GCMParameterSpec(128, Base64.decode(ivText, Base64.NO_WRAP))
+            )
+            val clearText = cipher.doFinal(Base64.decode(dataText, Base64.NO_WRAP))
+            val json = JSONObject(String(clearText, Charsets.UTF_8))
+            KioskCredentials(
+                json.getString("username"),
+                json.getString("password")
+            )
+        } catch (error: Exception) {
+            preferences.edit().clear().apply()
+            null
+        }
+    }
+
+    private fun getOrCreateEncryptionKey(): SecretKey {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+        if (existing != null) return existing
+
+        val generator = KeyGenerator.getInstance(
+            KeyProperties.KEY_ALGORITHM_AES,
+            "AndroidKeyStore"
+        )
+        val specification = KeyGenParameterSpec.Builder(
+            KEY_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setRandomizedEncryptionRequired(true)
+            .build()
+        generator.init(specification)
+        return generator.generateKey()
+    }
+
+    private fun buildAutoLoginScript(username: String, password: String): String {
+        return AUTO_LOGIN_SCRIPT
+            .replace("__MAGRI_USERNAME__", JSONObject.quote(username))
+            .replace("__MAGRI_PASSWORD__", JSONObject.quote(password))
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -85,7 +256,11 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (::webView.isInitialized && webView.canGoBack()) webView.goBack() else super.onBackPressed()
+        if (::webView.isInitialized && webView.canGoBack()) {
+            webView.goBack()
+        } else {
+            super.onBackPressed()
+        }
     }
 
     override fun onDestroy() {
@@ -96,49 +271,106 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
 
     companion object {
         private const val LOGIN_URL = "https://app.shootinghouse.com.br/login"
-        // Use only a dedicated low-privilege kiosk account. APK constants can be extracted.
-        private const val KIOSK_USERNAME = "totemmagri"
-        private const val KIOSK_PASSWORD = "Totem123"
+        private const val DEFAULT_USERNAME = "totemmagri"
+        private const val PREFERENCES = "totem_magri_auth"
+        private const val KEY_ALIAS = "totem_magri_credentials_key"
+        private const val KEY_IV = "iv"
+        private const val KEY_DATA = "encrypted_data"
+        private const val TRANSFORMATION = "AES/GCM/NoPadding"
 
         private val AUTO_LOGIN_SCRIPT = """
             (function () {
               if (window.__magriAutoLoginInstalled) return;
               window.__magriAutoLoginInstalled = true;
-              const username = ${JSON.stringify(KIOSK_USERNAME)};
-              const password = ${JSON.stringify(KIOSK_PASSWORD)};
-              const fill = () => {
-                const fields = Array.from(document.querySelectorAll('input'));
-                const user = fields.find(e => /user|email|login/i.test((e.name||'')+' '+(e.id||'')+' '+(e.placeholder||'')))
-                  || fields.find(e => e.type !== 'password' && e.type !== 'hidden');
-                const pass = fields.find(e => e.type === 'password');
-                if (!user || !pass) return false;
-                const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-                setter.call(user, username);
-                user.dispatchEvent(new Event('input', {bubbles:true}));
-                user.dispatchEvent(new Event('change', {bubbles:true}));
-                setter.call(pass, password);
-                pass.dispatchEvent(new Event('input', {bubbles:true}));
-                pass.dispatchEvent(new Event('change', {bubbles:true}));
-                const form = pass.form || user.form;
-                const submit = form?.querySelector('button[type=submit],input[type=submit],button:not([type])');
-                if (form) {
-                  if (form.requestSubmit) form.requestSubmit(submit || undefined);
-                  else form.submit();
-                  return true;
-                }
-                if (submit) { submit.click(); return true; }
-                return false;
-              };
+              const username = __MAGRI_USERNAME__;
+              const password = __MAGRI_PASSWORD__;
               let attempts = 0;
-              const timer = setInterval(() => {
-                attempts++;
-                if (fill() || attempts >= 30) clearInterval(timer);
+              let timer = null;
+              let observer = null;
+
+              const stopWatching = () => {
+                if (timer) clearInterval(timer);
+                if (observer) observer.disconnect();
+              };
+              const visible = (element) => {
+                const style = window.getComputedStyle(element);
+                return style.display !== 'none' &&
+                       style.visibility !== 'hidden' &&
+                       element.getClientRects().length > 0;
+              };
+              const setValue = (element, value) => {
+                const setter = Object.getOwnPropertyDescriptor(
+                  window.HTMLInputElement.prototype, 'value'
+                ).set;
+                setter.call(element, value);
+                element.dispatchEvent(new Event('input', { bubbles: true }));
+                element.dispatchEvent(new Event('change', { bubbles: true }));
+              };
+              const fillAndSubmit = () => {
+                if (window.__magriLoginSubmitted) return true;
+                const fields = Array.from(document.querySelectorAll('input'))
+                  .filter((field) => visible(field) && !field.disabled && field.type !== 'hidden');
+                const passwordField = fields.find((field) => field.type === 'password');
+                if (!passwordField) return false;
+
+                const usernameField =
+                  fields.find((field) => field.autocomplete === 'username') ||
+                  fields.find((field) =>
+                    /user|email|login|cpf|document/i.test(
+                      (field.name || '') + ' ' + (field.id || '') + ' ' +
+                      (field.placeholder || '') + ' ' + (field.autocomplete || '')
+                    ) && field.type !== 'password'
+                  ) ||
+                  fields.find((field) =>
+                    field.type === 'email' ||
+                    (field.type === 'text' && field !== passwordField)
+                  );
+                if (!usernameField) return false;
+
+                setValue(usernameField, username);
+                setValue(passwordField, password);
+
+                const form = passwordField.form || usernameField.form ||
+                  passwordField.closest('form') || usernameField.closest('form');
+                const scope = form || document;
+                const submitButton = Array.from(
+                  scope.querySelectorAll('button, input[type="submit"], [role="button"]')
+                ).find((button) => {
+                  const label = (
+                    (button.innerText || '') + ' ' + (button.value || '') + ' ' +
+                    (button.getAttribute('aria-label') || '')
+                  ).toLowerCase();
+                  return button.type === 'submit' ||
+                    /entrar|acessar|login|continuar/.test(label);
+                });
+
+                window.__magriLoginSubmitted = true;
+                if (submitButton) submitButton.click();
+                else if (form && form.requestSubmit) form.requestSubmit();
+                else if (form) form.submit();
+                else passwordField.dispatchEvent(new KeyboardEvent('keydown', {
+                  key: 'Enter', code: 'Enter', bubbles: true
+                }));
+                stopWatching();
+                return true;
+              };
+
+              timer = setInterval(() => {
+                attempts += 1;
+                if (fillAndSubmit() || attempts >= 40) stopWatching();
               }, 500);
-              new MutationObserver(() => fill()).observe(document.documentElement, {childList:true,subtree:true});
+              observer = new MutationObserver(() => {
+                if (fillAndSubmit()) stopWatching();
+              });
+              if (document.documentElement) {
+                observer.observe(document.documentElement, { childList: true, subtree: true });
+              }
+              fillAndSubmit();
             })();
         """.trimIndent()
     }

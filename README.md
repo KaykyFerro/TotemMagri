@@ -1,32 +1,26 @@
 # Totem Magri
 
-Aplicativo Android nativo em Kotlin para abrir o portal Shooting House em modo totem.
+Aplicativo Android em Kotlin para abrir o Shooting House em modo totem.
 
-## Funcionalidades
-- Nome exibido no Android: **Totem Magri**
-- WebView em tela cheia e modo imersivo
-- Mantém a tela ligada
-- JavaScript, cookies e armazenamento local habilitados
-- Preenche e tenta enviar automaticamente o formulário de login da conta dedicada ao totem
-- Ícone do aplicativo com a identidade visual do Clube de Tiro MAGRI
+## Recursos
+- Nome e ícone **Totem Magri**, usando a identidade visual do Clube MAGRI.
+- Abre https://app.shootinghouse.com.br/login.
+- Na primeira abertura, pede a senha da conta do totem uma única vez; o usuário já vem preenchido.
+- Armazena as credenciais criptografadas com AES/GCM usando chave mantida pelo Android Keystore.
+- Nas próximas aberturas, preenche e envia o formulário automaticamente.
+- Tela imersiva, tela sempre ligada, cookies, JavaScript e armazenamento local.
 
-## Conta e segurança
-A conta do totem está configurada no código para preencher o formulário. **Qualquer credencial embutida em um APK pode ser extraída.** Use apenas uma conta dedicada, com privilégios mínimos e sem acesso administrativo. Para produção, a opção recomendada é autenticação intermediada por backend/SSO, sem senha fixa no aplicativo.
+## APK
+O GitHub Actions gera um APK debug instalável em cada push na branch `main`. Baixe o artefato **Totem-Magri-APK** na execução mais recente do workflow **Build Totem Magri APK**.
 
-O script reconhece campos usuais de usuário/e-mail/login e senha. CAPTCHA, MFA, passkeys, bloqueio de navegadores incorporados ou alterações do HTML do portal podem impedir o login automático. Nesses casos, o próprio portal continuará visível para autenticação manual.
+## Observações
+CAPTCHA, MFA, bloqueio de WebView ou mudanças nos campos do portal podem exigir autenticação manual ou ajuste do script. A senha não fica gravada no código-fonte nem embutida no APK; é configurada uma vez no aparelho.
 
-## Compilar
-1. Abra o projeto no Android Studio.
-2. Use JDK 17.
-3. Aguarde a sincronização do Gradle.
-4. Selecione **Build > Build Bundle(s) / APK(s) > Build APK(s)**.
-
-APK debug: `app/build/outputs/apk/debug/app-debug.apk`.
-
-## Dados do projeto
+## Projeto
 - Application ID: `br.com.magri.totem`
-- Min SDK: 23 (Android 6.0)
+- Min SDK: 23
 - Target SDK: 35
 - Kotlin: 2.0.21
 - Android Gradle Plugin: 8.7.3
-- URL inicial: https://app.shootinghouse.com.br/login
+- Gradle: 8.9
+- JDK: 17
