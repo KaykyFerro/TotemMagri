@@ -90,12 +90,14 @@ class MainActivity : Activity() {
                 progress.visibility = View.GONE
                 if (url?.startsWith(LOGIN_URL) == true) {
                     credentials?.let { saved ->
-                        view?.postDelayed({
-                            view.evaluateJavascript(
-                                buildAutoLoginScript(saved.username, saved.password),
-                                null
-                            )
-                        }, 350)
+                        view?.let { page ->
+                            page.postDelayed({
+                                page.evaluateJavascript(
+                                    buildAutoLoginScript(saved.username, saved.password),
+                                    null
+                                )
+                            }, 350)
+                        }
                     }
                 }
             }
