@@ -1,19 +1,25 @@
-# Include the languages used by the Android app and its build pipeline.
-*.kt linguist-language=Kotlin
-*.kts linguist-language=Kotlin
-*.js linguist-language=JavaScript
-*.xml linguist-language=XML
+# Kotlin source and Gradle Kotlin DSL.
+*.kt linguist-language=Kotlin linguist-detectable=true
+*.kts linguist-language=Kotlin linguist-detectable=true
 
-# GitHub excludes .github/ and ProGuard rules by default; include these real project configs.
-.github/workflows/*.yml linguist-language=YAML linguist-detectable=true linguist-vendored=false
-app/proguard-rules.pro linguist-language=Proguard linguist-detectable=true linguist-vendored=false
+# JavaScript executed by the Android WebView (these files are app source).
+app/src/main/assets/*.js linguist-language=JavaScript linguist-detectable=true linguist-vendored=false linguist-generated=false
 
-# SVG artwork is a README/banner asset, not application source code.
+# Android manifest and resource XML.
+*.xml linguist-language=XML linguist-detectable=true linguist-vendored=false
+
+# Android CI workflow. YAML is normally classified as data by Linguist.
+.github/workflows/*.yml linguist-language=YAML linguist-detectable=true linguist-vendored=false linguist-generated=false
+.github/workflows/*.yaml linguist-language=YAML linguist-detectable=true linguist-vendored=false linguist-generated=false
+
+# SVG is only the README artwork, not application source.
 docs/*.svg linguist-documentation
 
-# Keep binary artwork and documentation out of source language statistics.
+# Binary images are assets, not source code.
 *.png binary
 *.jpg binary
 *.jpeg binary
 *.webp binary
+
+# Documentation is not source code for the Languages breakdown.
 *.md linguist-documentation
