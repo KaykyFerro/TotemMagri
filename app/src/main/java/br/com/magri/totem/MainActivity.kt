@@ -684,7 +684,7 @@ class MainActivity : Activity() {
 
               const hidePrintReceipt = () => {
                 const controls = Array.from(document.querySelectorAll(
-                  'button, a, input[type="button"], input[type="submit"], [role="button"]'
+                  'button, a, input[type="button"], input[type="submit"], [role="button"], .btn, [class*="button"]'
                 ));
                 controls.forEach((element) => {
                   const label = normalize(
@@ -742,7 +742,8 @@ class MainActivity : Activity() {
 
               const clean = () => {
                 const path = window.location.pathname.toLowerCase();
-                if (path.endsWith('/login') || path.endsWith('/login/')) return;
+                if ((path.endsWith('/login') || path.endsWith('/login/')) &&
+                    document.querySelector('input[type="password"]')) return;
                 hideTopNavigation();
                 hideAccountDropdown();
                 hidePrintReceipt();
