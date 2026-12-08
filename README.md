@@ -12,7 +12,7 @@
   <a href="https://github.com/KaykyFerro/WebView-Totem-Magri/actions/workflows/android.yml">
     <img src="https://github.com/KaykyFerro/WebView-Totem-Magri/actions/workflows/android.yml/badge.svg?branch=main" alt="Android CI">
   </a>
-  <img src="https://img.shields.io/badge/vers%C3%A3o-1.1.6-f5a623?style=flat&logo=android&logoColor=111827" alt="Versão 1.1.6">
+  <img src="https://img.shields.io/badge/vers%C3%A3o-1.1.7-f5a623?style=flat&logo=android&logoColor=111827" alt="Versão 1.1.6">
   <img src="https://img.shields.io/badge/Android-6.0%2B-3DDC84?style=flat&logo=android&logoColor=white" alt="Android 6.0 ou superior">
   <img src="https://img.shields.io/badge/Kotlin-2.0.21-7F52FF?style=flat&logo=kotlin&logoColor=white" alt="Kotlin 2.0.21">
   <img src="https://img.shields.io/badge/Gradle-8.9-02303A?style=flat&logo=gradle&logoColor=white" alt="Gradle 8.9">
