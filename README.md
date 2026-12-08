@@ -105,7 +105,7 @@ CAPTCHA, autenticação multifator ou alterações no formulário do Shooting Ho
 
 O aplicativo aceita orientação **retrato e paisagem**, incluindo rotação de 180 graus quando suportada pelo dispositivo.
 
-A WebView permanece aberta durante a mudança de orientação. O tamanho da marca na tela de abertura é recalculado para manter a proporção e o enquadramento.
+A WebView permanece aberta durante a mudança de orientação, sem recarregar a página. A escala do portal permanece fixa em 100%, com zoom por gesto desativado e tamanho de texto travado em 100%. O viewport é reaplicado após a rotação para evitar que o conteúdo acumule ampliação ou redução.
 
 ## Compilação local
 
