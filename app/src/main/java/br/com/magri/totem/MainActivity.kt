@@ -95,6 +95,7 @@ class MainActivity : Activity() {
             }
             outlineProvider = ViewOutlineProvider.BACKGROUND
             clipToOutline = true
+            setPadding(dp(14), dp(14), dp(14), dp(14))
         }
         splash.addView(
             splashLogo,
