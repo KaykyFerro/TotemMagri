@@ -275,7 +275,7 @@ class MainActivity : Activity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 progress.visibility = View.GONE
                 splash.visibility = View.GONE
-                view?.evaluateJavascript(KIOSK_UI_CLEANUP_SCRIPT, null)
+                view?.evaluateJavascript(loadJavascriptAsset("kiosk-ui-cleanup.js"), null)
 
                 if (url?.startsWith(LOGIN_URL) == true) {
                     credentials?.let { saved ->
@@ -570,8 +570,12 @@ class MainActivity : Activity() {
         return generator.generateKey()
     }
 
+    private fun loadJavascriptAsset(fileName: String): String {
+        return assets.open(fileName).bufferedReader(Charsets.UTF_8).use { it.readText() }
+    }
+
     private fun buildAutoLoginScript(username: String, password: String): String {
-        return AUTO_LOGIN_SCRIPT
+        return loadJavascriptAsset("auto-login.js")
             .replace("__MAGRI_USERNAME__", JSONObject.quote(username))
             .replace("__MAGRI_PASSWORD__", JSONObject.quote(password))
     }
@@ -656,188 +660,8 @@ class MainActivity : Activity() {
         private const val REQUEST_LOCATION = 1003
         private const val REQUEST_FILE_CHOOSER = 1004
 
-        // Removes Shooting House navigation chrome only inside this kiosk WebView.
-        private val KIOSK_UI_CLEANUP_SCRIPT = """
-            (function () {
-              if (window.__magriKioskCleanupInstalled) return;
-              window.__magriKioskCleanupInstalled = true;
 
-              const hiddenAttr = 'data-magri-kiosk-hidden';
-              const style = document.createElement('style');
-              style.textContent = '[' + hiddenAttr + '="1"] {' +
-                'display:none !important; visibility:hidden !important;' +
-                'pointer-events:none !important; }';
-              (document.head || document.documentElement).appendChild(style);
 
-              const normalize = (value) => (value || '').toString()
-                .normalize('NFD')
-                .replace(/[\u0300-\u036f]/g, '')
-                .replace(/\s+/g, ' ')
-                .trim()
-                .toLowerCase();
 
-              const hide = (element) => {
-                if (!element || element === document.body ||
-                    element === document.documentElement) return;
-                element.setAttribute(hiddenAttr, '1');
-              };
-
-              const hidePrintReceipt = () => {
-                const controls = Array.from(document.querySelectorAll(
-                  'button, a, input[type="button"], input[type="submit"], [role="button"], .btn, [class*="button"]'
-                ));
-                controls.forEach((element) => {
-                  const label = normalize(
-                    (element.innerText || element.textContent || '') + ' ' +
-                    (element.getAttribute('aria-label') || '') + ' ' +
-                    (element.getAttribute('title') || '') + ' ' +
-                    (element.value || '')
-                  );
-                  if (label.includes('imprimir comprovante')) hide(element);
-                });
-              };
-
-              const hideAccountDropdown = () => {
-                const menus = Array.from(document.querySelectorAll(
-                  '[role="menu"], .dropdown-menu, .mat-menu-panel, .MuiMenu-paper, ' +
-                  '.ant-dropdown, .popover, [class*="dropdown"], [class*="user-menu"], ' +
-                  '[class*="profile-menu"]'
-                ));
-                menus.forEach((menu) => {
-                  const text = normalize(menu.innerText || menu.textContent || '');
-                  if (text.includes('sair') && text.includes('magri')) hide(menu);
-                });
-              };
-
-              const hideTopNavigation = () => {
-                const semanticSelector =
-                  'header, nav, [role="banner"], .navbar, .topbar, .app-header, ' +
-                  '.main-header, [class*="navbar"], [class*="topbar"], ' +
-                  '[class*="app-header"], [class*="main-header"]';
-
-                const semantic = Array.from(document.body.querySelectorAll(semanticSelector));
-                const broad = Array.from(document.body.querySelectorAll('div, section'));
-                const candidates = Array.from(new Set(semantic.concat(broad)))
-                  .map((element) => ({ element, rect: element.getBoundingClientRect() }))
-                  .filter(({ element, rect }) =>
-                    element.getAttribute(hiddenAttr) !== '1' &&
-                    rect.width >= window.innerWidth * 0.78 &&
-                    rect.top <= 8 &&
-                    rect.bottom >= 45 &&
-                    rect.bottom <= 185 &&
-                    rect.height >= 45 &&
-                    rect.height <= 185
-                  );
-
-                if (!candidates.length) return;
-                const semanticCandidates = candidates.filter(({ element }) =>
-                  element.matches(semanticSelector)
-                );
-                const pool = semanticCandidates.length ? semanticCandidates : candidates;
-                pool.sort((a, b) =>
-                  (b.rect.width * b.rect.height) - (a.rect.width * a.rect.height)
-                );
-                hide(pool[0].element);
-              };
-
-              const clean = () => {
-                const path = window.location.pathname.toLowerCase();
-                if ((path.endsWith('/login') || path.endsWith('/login/')) &&
-                    document.querySelector('input[type="password"]')) return;
-                hideTopNavigation();
-                hideAccountDropdown();
-                hidePrintReceipt();
-              };
-
-              clean();
-              const observer = new MutationObserver(() => clean());
-              observer.observe(document.documentElement, {
-                childList: true,
-                subtree: true
-              });
-              window.addEventListener('resize', clean, { passive: true });
-              window.addEventListener('orientationchange', () => {
-                window.setTimeout(clean, 250);
-              }, { passive: true });
-            })();
-        """.trimIndent()
-
-        private val AUTO_LOGIN_SCRIPT = """
-            (function () {
-              if (window.__magriAutoLoginInstalled) return;
-              window.__magriAutoLoginInstalled = true;
-              const username = __MAGRI_USERNAME__;
-              const password = __MAGRI_PASSWORD__;
-              let attempts = 0;
-              let timer = null;
-              let observer = null;
-
-              const stopWatching = () => {
-                if (timer) clearInterval(timer);
-                if (observer) observer.disconnect();
-              };
-              const visible = (element) => {
-                const style = window.getComputedStyle(element);
-                return style.display !== 'none' &&
-                       style.visibility !== 'hidden' &&
-                       element.getClientRects().length > 0;
-              };
-              const setValue = (element, value) => {
-                const setter = Object.getOwnPropertyDescriptor(
-                  window.HTMLInputElement.prototype, 'value'
-                ).set;
-                setter.call(element, value);
-                element.dispatchEvent(new Event('input', { bubbles: true }));
-                element.dispatchEvent(new Event('change', { bubbles: true }));
-              };
-              const fillAndSubmit = () => {
-                if (window.__magriLoginSubmitted) return true;
-                const fields = Array.from(document.querySelectorAll('input'))
-                  .filter((field) => visible(field) && !field.disabled && field.type !== 'hidden');
-                const passwordField = fields.find((field) => field.type === 'password');
-                if (!passwordField) return false;
-                const usernameField =
-                  fields.find((field) => field.autocomplete === 'username') ||
-                  fields.find((field) =>
-                    /user|email|login|cpf|document/i.test(
-                      (field.name || '') + ' ' + (field.id || '') + ' ' +
-                      (field.placeholder || '') + ' ' + (field.autocomplete || '')
-                    ) && field.type !== 'password'
-                  ) ||
-                  fields.find((field) => field.type === 'email' ||
-                    (field.type === 'text' && field !== passwordField));
-                if (!usernameField) return false;
-                setValue(usernameField, username);
-                setValue(passwordField, password);
-                const form = passwordField.form || usernameField.form ||
-                  passwordField.closest('form') || usernameField.closest('form');
-                const scope = form || document;
-                const submitButton = Array.from(
-                  scope.querySelectorAll('button, input[type="submit"], [role="button"]')
-                ).find((button) => {
-                  const label = ((button.innerText || '') + ' ' + (button.value || '') + ' ' +
-                    (button.getAttribute('aria-label') || '')).toLowerCase();
-                  return button.type === 'submit' || /entrar|acessar|login|continuar/.test(label);
-                });
-                window.__magriLoginSubmitted = true;
-                if (submitButton) submitButton.click();
-                else if (form && form.requestSubmit) form.requestSubmit();
-                else if (form) form.submit();
-                stopWatching();
-                return true;
-              };
-              timer = setInterval(() => {
-                attempts += 1;
-                if (fillAndSubmit() || attempts >= 40) stopWatching();
-              }, 500);
-              observer = new MutationObserver(() => {
-                if (fillAndSubmit()) stopWatching();
-              });
-              if (document.documentElement) {
-                observer.observe(document.documentElement, { childList: true, subtree: true });
-              }
-              fillAndSubmit();
-            })();
-        """.trimIndent()
     }
 }
