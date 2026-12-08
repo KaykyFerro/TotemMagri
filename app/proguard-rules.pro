@@ -1,1 +1,1 @@
-# Add app-specific ProGuard rules here.
+# ProGuard rules for Totem Magri.

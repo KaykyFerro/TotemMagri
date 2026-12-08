@@ -23,18 +23,13 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.decorView.systemUiVisibility = (
-            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-            View.SYSTEM_UI_FLAG_FULLSCREEN or
-            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-            View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
-            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
         )
 
         val container = FrameLayout(this)
-        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-        }
+        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
         webView = WebView(this)
         container.addView(webView, FrameLayout.LayoutParams(-1, -1))
         container.addView(progress, FrameLayout.LayoutParams(-1, dp(3)))
@@ -66,19 +61,14 @@ class MainActivity : Activity() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 progress.visibility = View.VISIBLE
             }
-
             override fun onPageFinished(view: WebView?, url: String?) {
                 progress.visibility = View.GONE
-                if (url?.startsWith(LOGIN_URL) == true) {
-                    view?.evaluateJavascript(AUTO_LOGIN_SCRIPT, null)
-                }
+                if (url?.startsWith(LOGIN_URL) == true) view?.evaluateJavascript(AUTO_LOGIN_SCRIPT, null)
             }
-
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val uri = request?.url ?: return false
                 return uri.scheme != "https"
             }
-
             @Deprecated("Deprecated in Java")
             override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean =
                 url != null && !url.startsWith("https://")
@@ -95,8 +85,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (::webView.isInitialized && webView.canGoBack()) webView.goBack()
-        else super.onBackPressed()
+        if (::webView.isInitialized && webView.canGoBack()) webView.goBack() else super.onBackPressed()
     }
 
     override fun onDestroy() {
@@ -111,8 +100,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val LOGIN_URL = "https://app.shootinghouse.com.br/login"
-
-        // Dedicated kiosk account only. Embedded APK secrets can be extracted.
+        // Use only a dedicated low-privilege kiosk account. APK constants can be extracted.
         private const val KIOSK_USERNAME = "totemmagri"
         private const val KIOSK_PASSWORD = "Totem123"
 
@@ -150,8 +138,7 @@ class MainActivity : Activity() {
                 attempts++;
                 if (fill() || attempts >= 30) clearInterval(timer);
               }, 500);
-              new MutationObserver(() => fill())
-                .observe(document.documentElement, {childList:true,subtree:true});
+              new MutationObserver(() => fill()).observe(document.documentElement, {childList:true,subtree:true});
             })();
         """.trimIndent()
     }
