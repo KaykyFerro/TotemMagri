@@ -1,0 +1,15 @@
+# Include the languages used by the Android app and its build pipeline.
+*.kt linguist-language=Kotlin
+*.kts linguist-language=Kotlin
+*.xml linguist-language=XML
+*.yml linguist-language=YAML linguist-detectable=true
+*.yaml linguist-language=YAML linguist-detectable=true
+*.svg linguist-language=SVG linguist-detectable=true
+app/proguard-rules.pro linguist-language=Proguard linguist-detectable=true
+
+# Keep binary assets and documentation out of source language statistics.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.md linguist-documentation
